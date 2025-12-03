@@ -1,0 +1,7 @@
+work/
+refs/
+samples/
+.vscode/
+.nextflow*
+*.gz
+*.img
