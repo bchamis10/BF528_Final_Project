@@ -1,4 +1,0 @@
-Sample: ATAC_cDC2_KO_1
-Total reads: 28310433
-Reads in peaks: 6447542
-FRiP score: 0.2277
