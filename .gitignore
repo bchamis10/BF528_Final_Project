@@ -1,5 +1,6 @@
 work/
 refs/
+results/
 samples/
 .vscode/
 .nextflow*

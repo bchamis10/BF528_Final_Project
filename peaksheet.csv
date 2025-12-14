@@ -1,0 +1,7 @@
+SampleID,Condition,Replicate,bamReads,Peaks,PeakCaller
+cDC1_WT_1,WT,1,cDC1_WT_1.bam,cDC1_WT_1_peaks.narrowPeak,macs
+cDC1_WT_2,WT,2,cDC1_WT_2.bam,cDC1_WT_2_peaks.narrowPeak,macs
+cDC1_WT_3,WT,3,cDC1_WT_3.bam,cDC1_WT_3_peaks.narrowPeak,macs
+cDC1_KO_1,KO,1,cDC1_KO_1.bam,cDC1_KO_1_peaks.narrowPeak,macs
+cDC1_KO_2,KO,2,cDC1_KO_2.bam,cDC1_KO_2_peaks.narrowPeak,macs
+cDC1_KO_3,KO,3,cDC1_KO_3.bam,cDC1_KO_3_peaks.narrowPeak,macs
