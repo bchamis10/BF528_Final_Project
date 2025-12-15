@@ -1,0 +1,130 @@
+---
+title: "Final-Project-Report"
+name: "Benjamin Chamis"
+date: "December 15, 2025"
+output: html_document
+---
+
+## Publication Information
+
+**Citation:**  
+De Sá Fernandes C, Novoszel P, Gastaldi T, Krauß D, Lang M, Rica R, Kutschat AP, Holcmann M, Ellmeier W, Seruggia D, Strobl H, Sibilia M. *The histone deacetylase HDAC1 controls dendritic cell development and anti-tumor immunity.* Cell Rep. 2024 Jun 25;43(6):114308.  
+DOI: [10.1016/j.celrep.2024.114308](https://doi.org/10.1016/j.celrep.2024.114308)  
+PMID: [38829740](https://pubmed.ncbi.nlm.nih.gov/38829740/)
+
+**GEO Accession:**  
+- ATAC-seq: [GSE266581](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE266581)  
+- RNA-seq: [GSE266583](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE266583)
+
+## Methods
+
+### Data Acquisition
+
+**Public Data Access**  
+All sequencing data were obtained from the Gene Expression Omnibus (GEO) under accession numbers GSE266581 (ATAC-seq) and GSE266583 (RNA-seq). ATAC-seq data consisted of eight samples from mouse dendritic cells: four cDC1 samples (2 wild-type, 2 HDAC1 knockout) and four cDC2 samples (2 wild-type, 2 HDAC1 knockout). RNA-seq data included six samples per cell type (3 wild-type, 3 HDAC1 knockout replicates each for cDC1 and cDC2).
+
+**Reference Genome**  
+The mouse reference genome GRCm38 (mm10) primary assembly and gene annotation (Ensembl release 102) were downloaded from the Ensembl FTP server. The ENCODE mm10 blacklist (version 2) was obtained from the Boyle Lab GitHub repository for filtering artifact-prone genomic regions.
+
+### ATAC-seq Data Processing
+**Quality Control and Alignment**  
+Raw FASTQ files were assessed using FastQC v0.11.9 to evaluate read quality metrics. Reads were aligned to the GRCm38 reference genome using Bowtie2 v2.4.5 with the --very-sensitive parameter to maximize alignment accuracy, matching the methodology of the original publication. Aligned reads were converted to BAM format and sorted using samtools v1.15.
+
+**Filtering and Processing**  
+Post-alignment filtering was performed to remove reads mapping to ENCODE blacklist regions and mitochondrial DNA. No Tn5 transposase offset adjustment (+4bp forward strand, -5bp reverse strand) was applied to aligned reads, as the original publication did not report this step. BAM files were indexed using samtools for downstream processing.
+
+**Peak Calling**  
+Peaks were called independently for each sample using MACS2 v2.2.7.1 with parameters --nomodel --keep-dup auto --extsize 147 to match the original study. The --nomodel flag disabled MACS2's fragment size estimation, --keep-dup auto retained duplicate reads based on library complexity, and --extsize 147 set the fragment extension size based on expected nucleosome-free fragment length in ATAC-seq data.
+
+**Coverage Track Generation**  
+Genome-wide coverage tracks were generated using deepTools v3.5.0 bamCoverage with CPM (counts per million) normalization and 10bp bin size. BigWig files were created for visualization in the Integrative Genomics Viewer (IGV).
+
+### Quality Metrics  
+Several quality control metrics were calculated:  
+
+**FRiP score (Fraction of Reads in Peaks):** Calculated as the proportion of aligned reads overlapping called peaks
+**TSS enrichment:** Computed using deepTools computeMatrix and plotProfile to assess ATAC-seq signal enrichment at transcription start sites (±2kb window)
+**Sample correlation:** Pearson correlation coefficients were calculated between samples using deepTools multiBigwigSummary and plotCorrelation
+
+
+### Differential Accessibility Analysis  
+**Consensus Peak Set**  
+A consensus peak set was generated for each cell type using DiffBind v3.10.0. Peaks were required to be present in at least 2 of 4 samples (minOverlap=2) to be included in the consensus set. Read counts were quantified at consensus peaks using the BAM files.
+**Statistical Analysis**  
+Due to a software bug in DiffBind's edgeR implementation causing "NA/NaN/Inf in foreign function call" errors, differential accessibility analysis was performed using a manual edgeR v3.42.0 workflow. The analysis followed these steps:
+
+**Count matrix extraction:** Peak counts were extracted from DiffBind objects
+**Filtering:** Low-count peaks were removed using edgeR's filterByExpr() function with default parameters
+**Normalization:** TMM (Trimmed Mean of M-values) normalization was applied using calcNormFactors() to account for library size and composition differences
+**Dispersion estimation:** Biological and technical variability were estimated using estimateDisp()
+**Statistical testing:** Differential accessibility was assessed using the quasi-likelihood F-test (glmQLFTest()) with a design matrix modeling condition (WT vs KO)  
+
+Differentially accessible regions (DARs) were defined as peaks with p-value < 0.01, matching the threshold used in the original publication. False discovery rate (FDR) adjustment was calculated but not used for filtering to maintain consistency with the published analysis.
+
+### **Comparison to Published Results**  
+Our analysis identified approximately 2-fold more DARs than reported in the original study (cDC1: ~3,000 vs 1,863; cDC2: ~1,600 vs 843). This discrepancy likely stems from:
+
+Different peak calling parameters or filtering thresholds  
+Variations in consensus peak set generation  
+Potential differences in read preprocessing steps not fully detailed in the publication   
+
+
+### Peak Annotation and Motif Analysis
+**Genomic Annotation**  
+DARs were annotated using HOMER v4.11 annotatePeaks.pl with the GRCm38 genome and Ensembl GTF annotation. Peaks were assigned to the nearest gene and categorized by genomic feature (promoter, exon, intron, intergenic). TSS regions were defined as ±3kb from annotated transcription start sites.
+**Motif Enrichment Analysis**  
+De novo and known motif discovery was performed using HOMER findMotifsGenome.pl. Peak summits (single base pair at peak center) were used as input to provide precise localization for motif finding. Analysis parameters included:  
+
+Search window: ±100bp around summit (size=200)  
+Repeat masking: enabled  
+Background: random genomic sequences matched for GC content  
+
+Enriched motifs were identified by comparing motif frequency in target peaks versus background sequences. Known motifs were matched against HOMER's transcription factor database.  
+
+### RNA-seq Analysis
+**Data Processing**  
+Normalized RNA-seq count matrices were downloaded from GEO (GSE266583) for cDC1 and cDC2 samples. Sample metadata, including condition assignments (WT vs KO), were obtained from the GEO series matrix file.
+**Differential Expression Analysis**  
+Differential gene expression analysis was performed using DESeq2 v1.40.0. The workflow included:
+
+DESeq2 dataset creation: Count matrices were imported with sample metadata  
+Normalization: DESeq2's median-of-ratios method was applied  
+Dispersion estimation: Gene-wise dispersion was estimated followed by fitting of dispersion-mean relationship  
+Statistical testing: Negative binomial generalized linear models were fit, and Wald tests were performed to identify.  differentially expressed genes between KO and WT conditions  
+P-value adjustment: Benjamini-Hochberg FDR correction was applied  
+
+Differentially expressed genes were defined as those with adjusted p-value < 0.05.  
+**Quality Control**  
+Principal component analysis (PCA) was performed on variance-stabilized transformed counts to verify sample clustering by condition and identify potential batch effects or outliers.
+
+### Integrated ATAC-seq and RNA-seq Analysis
+**Data Integration**  
+ATAC-seq DARs were matched to genes using HOMER annotations. For genes with multiple DARs, the peak with the lowest p-value was retained. Gene-level ATAC-seq fold changes were then merged with RNA-seq differential expression results by gene symbol.
+**Categorization**  
+Genes were classified into four categories based on significance thresholds:
+
+Both increased: ATAC p < 0.01 and RNA padj < 0.05, both with positive log2 fold change  
+Both decreased: ATAC p < 0.01 and RNA padj < 0.05, both with negative log2 fold change  
+Discordant: Significant in both assays but opposite directions  
+Not significant: Failing to meet significance thresholds in one or both assays  
+
+**Visualization**. 
+Scatter plots comparing ATAC-seq and RNA-seq log2 fold changes were generated using ggplot2 v3.4.0. The top 10 genes with concordant changes (both increased or both decreased) were labeled using ggrepel v0.9.3 to avoid overlapping text.
+
+### Visualization of ATAC-seq Signal at Regulatory Regions
+**TSS Heatmap Generation**  
+To visualize ATAC-seq signal patterns around transcription start sites for DARs, the following approach was used:
+
+DAR separation: DARs were divided into two groups based on log2 fold change direction:
+
+Gain: Increased accessibility in KO (log2FC > 0). 
+Loss: Decreased accessibility in KO (log2FC < 0) 
+
+
+Matrix computation: deepTools computeMatrix reference-point was used to calculate ATAC-seq signal (from bigWig files) in a ±1.5kb window centered on TSS positions for genes associated with DARs
+Heatmap plotting: deepTools plotHeatmap generated heatmaps displaying:
+
+Top panel: Mean TSS enrichment profile per sample  
+Middle panels: Individual read density heatmaps for each sample  
+Rows: Sorted by mean signal intensity (descending)  
+Columns: Separate panels for each biological replicate (WT_1, WT_2, KO_1, KO_2)  

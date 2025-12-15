@@ -3,6 +3,7 @@
 process COMPUTEMATRIX {
     label 'process_high'
     container 'ghcr.io/bf528/deeptools:latest'
+    publishDir "${params.outdir}/TSS", mode: "copy"
 
     input:
     path(gtf)

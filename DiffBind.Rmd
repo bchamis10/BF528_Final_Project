@@ -274,6 +274,8 @@ cDC1_summits <- cDC1_gr
 start(cDC1_summits) <- start(cDC1_summits) + (width(cDC1_summits) %/% 2)
 end(cDC1_summits) <- start(cDC1_summits)
 
+names(cDC1_summits) <- paste0("cDC1_peak_", seq_along(cDC1_summits))
+
 export.bed(cDC1_summits, "results/DARs/cDC1/cDC1_DARs_summits.bed")
 
 # cDC2: Create summit BED
@@ -281,9 +283,45 @@ cDC2_summits <- cDC2_gr
 start(cDC2_summits) <- start(cDC2_summits) + (width(cDC2_summits) %/% 2)
 end(cDC2_summits) <- start(cDC2_summits)
 
+names(cDC2_summits) <- paste0("cDC2_peak_", seq_along(cDC2_summits))
+
 export.bed(cDC2_summits, "results/DARs/cDC2/cDC2_DARs_summits.bed")
 
 cat("BED files exported for HOMER:\n")
 cat("  results/DARs/cDC1/cDC1_DARs_summits.bed\n")
 cat("  results/DARs/cDC2/cDC2_DARs_summits.bed\n")
+```
+
+
+## Export DARs for deepTools heatmap
+```{r export-dars-with-fc}
+# cDC1 DARs with fold change in score column
+cDC1_dars_heatmap <- cDC1_results$DARs[, c("seqnames", "start", "end", "logFC")]
+
+# Assign the correct peak IDs to match HOMER annotation
+cDC1_dars_heatmap$PeakID <- paste0("cDC1_peak_", seq_len(nrow(cDC1_dars_heatmap)))
+
+# Add strand column for BED format
+cDC1_dars_heatmap$strand <- "."
+
+# Reorder columns for BED format (chr, start, end, name/PeakID, score/logFC, strand)
+cDC1_dars_bed <- cDC1_dars_heatmap[, c("seqnames", "start", "end", "PeakID", "logFC", "strand")]
+
+# Export BED
+write.table(cDC1_dars_bed, 
+            "results/DARs/cDC1/cDC1_DARs_with_fc.bed",
+            quote = FALSE, sep = "\t", row.names = FALSE, col.names = FALSE)
+
+# Same for cDC2
+cDC2_dars_heatmap <- cDC2_results$DARs[, c("seqnames", "start", "end", "logFC")]
+cDC2_dars_heatmap$name <- paste0("peak_", 1:nrow(cDC2_dars_heatmap))
+cDC2_dars_heatmap$strand <- "."
+
+cDC2_dars_bed <- cDC2_dars_heatmap[, c("seqnames", "start", "end", "name", "logFC", "strand")]
+
+write.table(cDC2_dars_bed, 
+            "results/DARs/cDC2/cDC2_DARs_with_fc.bed",
+            quote = FALSE, sep = "\t", row.names = FALSE, col.names = FALSE)
+
+cat("DAR BED files with fold changes exported\n")
 ```
