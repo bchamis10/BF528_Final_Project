@@ -1,5 +1,402 @@
 ---
 title: "RNA+ATAC_Analysis"
+author: "Benjamin Chamis"
 output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 8,
+  fig.height = 6
+)
+```
+
+# Load Required Libraries
+
+```{r load-libraries}
+# Data manipulation
+library(dplyr)
+library(readr)
+
+# Bioconductor packages
+library(GEOquery)
+library(DESeq2)
+
+# Visualization
+library(ggplot2)
+library(ggrepel)
+library(patchwork)
+```
+
+---
+
+# Part 1: RNA-seq Differential Expression Analysis
+
+## Download and Load RNA-seq Count Data
+
+```{r download-rnaseq-data}
+# Download supplementary files from GEO (only needs to be run once)
+# getGEOSuppFiles("GSE266583")
+
+# Load normalized counts for cDC1
+cDC1_counts <- read.delim(
+  "GSE266583/GSE266583_cDC1_Norm_counts.tsv.gz", 
+  header = TRUE, 
+  row.names = 1
+)
+
+# Load normalized counts for cDC2
+cDC2_counts <- read.delim(
+  "GSE266583/GSE266583_cDC2_Norm_counts.tsv.gz", 
+  header = TRUE, 
+  row.names = 1
+)
+
+cat("cDC1 dimensions:", dim(cDC1_counts), "\n")
+cat("cDC2 dimensions:", dim(cDC2_counts), "\n")
+```
+
+## Create Sample Metadata
+
+```{r create-metadata}
+# cDC1 metadata (based on GEO series matrix)
+# Order: WT_1, WT_2, WT_3, KO_1, KO_2, KO_3
+coldata_cDC1 <- data.frame(
+  sample_id = colnames(cDC1_counts),
+  gsm_id = c("GSM8252035", "GSM8252038", "GSM8252041", 
+             "GSM8252044", "GSM8252047", "GSM8252050"),
+  title = c("cDC1_WT_1", "cDC1_WT_2", "cDC1_WT_3",
+            "cDC1_KO_1", "cDC1_KO_2", "cDC1_KO_3"),
+  condition = factor(c("WT", "WT", "WT", "KO", "KO", "KO"), levels = c("WT", "KO")),
+  replicate = c(1, 2, 3, 1, 2, 3)
+)
+rownames(coldata_cDC1) <- coldata_cDC1$sample_id
+
+# cDC2 metadata
+coldata_cDC2 <- data.frame(
+  sample_id = colnames(cDC2_counts),
+  condition = factor(c("WT", "WT", "WT", "KO", "KO", "KO"), levels = c("WT", "KO")),
+  replicate = c(1, 2, 3, 1, 2, 3)
+)
+rownames(coldata_cDC2) <- coldata_cDC2$sample_id
+
+print(coldata_cDC1)
+```
+
+## Run DESeq2 for cDC1
+
+```{r deseq2-cdc1}
+# Create DESeq2 dataset
+dds_cDC1 <- DESeqDataSetFromMatrix(
+  countData = round(cDC1_counts),  # DESeq2 requires integer counts
+  colData = coldata_cDC1,
+  design = ~ condition
+)
+
+# Run differential expression analysis
+dds_cDC1 <- DESeq(dds_cDC1)
+
+# Verify sample clustering with PCA
+vsd_cDC1 <- vst(dds_cDC1, blind = FALSE)
+plotPCA(vsd_cDC1, intgroup = "condition") + 
+  labs(title = "cDC1 PCA - Sample Clustering by Condition") +
+  theme_bw() +
+  theme(plot.title = element_text(hjust = 0.5))
+```
+
+## Extract cDC1 Differential Expression Results
+
+```{r extract-cdc1-results}
+# Get results (KO vs WT comparison)
+res_cDC1 <- results(dds_cDC1, contrast = c("condition", "KO", "WT"))
+
+# Convert to data frame and add gene names
+rna_genes_cDC1 <- as.data.frame(res_cDC1) %>%
+  mutate(gene = rownames(.)) %>%
+  select(gene, 
+         rna_fc = log2FoldChange, 
+         rna_pval = pvalue, 
+         rna_padj = padj) %>%
+  filter(!is.na(rna_padj))
+
+# Summary statistics
+cat("\n=== cDC1 RNA-seq Summary ===\n")
+cat("Total genes analyzed:", nrow(rna_genes_cDC1), "\n")
+cat("DE genes (padj < 0.05):", sum(rna_genes_cDC1$rna_padj < 0.05), "\n")
+cat("Upregulated in KO:", sum(rna_genes_cDC1$rna_fc > 0 & rna_genes_cDC1$rna_padj < 0.05), "\n")
+cat("Downregulated in KO:", sum(rna_genes_cDC1$rna_fc < 0 & rna_genes_cDC1$rna_padj < 0.05), "\n\n")
+
+# Top differentially expressed genes
+cat("Top 10 DE genes:\n")
+print(head(rna_genes_cDC1[order(rna_genes_cDC1$rna_padj), ], 10))
+```
+
+## Run DESeq2 for cDC2
+
+```{r deseq2-cdc2}
+# Create DESeq2 dataset
+dds_cDC2 <- DESeqDataSetFromMatrix(
+  countData = round(cDC2_counts),
+  colData = coldata_cDC2,
+  design = ~ condition
+)
+
+# Run differential expression
+dds_cDC2 <- DESeq(dds_cDC2)
+
+# Get results
+res_cDC2 <- results(dds_cDC2, contrast = c("condition", "KO", "WT"))
+
+# Convert to data frame
+rna_genes_cDC2 <- as.data.frame(res_cDC2) %>%
+  mutate(gene = rownames(.)) %>%
+  select(gene, 
+         rna_fc = log2FoldChange, 
+         rna_pval = pvalue, 
+         rna_padj = padj) %>%
+  filter(!is.na(rna_padj))
+
+# Summary statistics
+cat("\n=== cDC2 RNA-seq Summary ===\n")
+cat("Total genes analyzed:", nrow(rna_genes_cDC2), "\n")
+cat("DE genes (padj < 0.05):", sum(rna_genes_cDC2$rna_padj < 0.05), "\n")
+cat("Upregulated in KO:", sum(rna_genes_cDC2$rna_fc > 0 & rna_genes_cDC2$rna_padj < 0.05), "\n")
+cat("Downregulated in KO:", sum(rna_genes_cDC2$rna_fc < 0 & rna_genes_cDC2$rna_padj < 0.05), "\n")
+```
+
+---
+
+# Part 2: Prepare ATAC-seq Data
+
+## Load and Merge ATAC-seq Annotations
+
+```{r load-atac-data}
+# Load HOMER annotation for cDC1 DARs
+annot_cDC1 <- read_tsv("results/DARs/cDC1/cDC1_DARs_annotated.txt")
+colnames(annot_cDC1)[1] <- "PeakID"
+
+# Load ATAC fold changes for cDC1 DARs
+atac_cDC1 <- read_tsv(
+  "results/DARs/cDC1/cDC1_DARs_with_fc.bed",
+  col_names = c("Chr", "Start", "End", "PeakID", "log2FC", "Strand")
+)
+
+# Merge annotation with fold changes
+atac_merged_cDC1 <- inner_join(
+  atac_cDC1 %>% arrange(PeakID),
+  annot_cDC1 %>% arrange(PeakID),
+  by = "PeakID"
+)
+
+cat("Total cDC1 DARs annotated:", nrow(atac_merged_cDC1), "\n")
+```
+
+## Load edgeR Results for P-values
+
+```{r load-edger-results}
+# Note: These should be loaded from your DiffBind analysis R environment
+# If running in a fresh session, load the saved results:
+# load("diffbind_results.RData")
+
+# Extract p-values and FDR from edgeR results
+# Assuming cDC1_results is available from your DiffBind analysis
+atac_merged_cDC1 <- atac_merged_cDC1 %>%
+  mutate(
+    PValue = cDC1_results$DARs$PValue,
+    FDR = cDC1_results$DARs$FDR
+  )
+```
+
+## Collapse to Gene Level
+
+```{r collapse-to-genes}
+# Create gene-level ATAC data
+# For genes with multiple peaks, keep the one with lowest p-value
+atac_genes_cDC1 <- data.frame(
+  gene = atac_merged_cDC1$`Gene Name`,
+  atac_fc = atac_merged_cDC1$log2FC,
+  atac_pval = atac_merged_cDC1$PValue,
+  atac_fdr = atac_merged_cDC1$FDR
+) %>%
+  filter(!is.na(gene)) %>%  # Remove peaks not assigned to genes
+  group_by(gene) %>%
+  slice_min(order_by = atac_pval, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+cat("Unique genes with DARs:", nrow(atac_genes_cDC1), "\n")
+```
+
+---
+
+# Part 3: Integrate ATAC-seq and RNA-seq
+
+## Merge Datasets
+
+```{r merge-atac-rna}
+# Merge cDC1 ATAC and RNA data by gene symbol
+merged_cDC1 <- inner_join(atac_genes_cDC1, rna_genes_cDC1, by = "gene")
+
+# For cDC2, use same ATAC data (assuming you want to compare same genes)
+# Or load cDC2-specific ATAC data if available
+merged_cDC2 <- inner_join(atac_genes_cDC1, rna_genes_cDC2, by = "gene")
+
+cat("\ncDC1 genes with both ATAC and RNA data:", nrow(merged_cDC1), "\n")
+cat("cDC2 genes with both ATAC and RNA data:", nrow(merged_cDC2), "\n")
+```
+
+## Categorize Genes by Direction of Change
+
+```{r categorize-genes}
+# Define significance thresholds
+ATAC_PVAL_THRESH <- 0.01
+RNA_PADJ_THRESH <- 0.05
+
+# Categorize cDC1 genes
+merged_cDC1 <- merged_cDC1 %>%
+  mutate(
+    category = case_when(
+      atac_fc > 0 & rna_fc > 0 & atac_pval < ATAC_PVAL_THRESH & rna_padj < RNA_PADJ_THRESH ~ "Both increased",
+      atac_fc < 0 & rna_fc < 0 & atac_pval < ATAC_PVAL_THRESH & rna_padj < RNA_PADJ_THRESH ~ "Both decreased",
+      atac_pval < ATAC_PVAL_THRESH & rna_padj < RNA_PADJ_THRESH ~ "Discordant",
+      TRUE ~ "Not significant"
+    )
+  )
+
+# Categorize cDC2 genes
+merged_cDC2 <- merged_cDC2 %>%
+  mutate(
+    category = case_when(
+      atac_fc > 0 & rna_fc > 0 & atac_pval < ATAC_PVAL_THRESH & rna_padj < RNA_PADJ_THRESH ~ "Both increased",
+      atac_fc < 0 & rna_fc < 0 & atac_pval < ATAC_PVAL_THRESH & rna_padj < RNA_PADJ_THRESH ~ "Both decreased",
+      atac_pval < ATAC_PVAL_THRESH & rna_padj < RNA_PADJ_THRESH ~ "Discordant",
+      TRUE ~ "Not significant"
+    )
+  )
+
+# Summary of categories
+cat("\n=== cDC1 Category Summary ===\n")
+print(table(merged_cDC1$category))
+
+cat("\n=== cDC2 Category Summary ===\n")
+print(table(merged_cDC2$category))
+```
+
+---
+
+# Part 4: Visualization
+
+## Create ATAC vs RNA Scatter Plots
+
+```{r plot-function}
+# Function to create scatter plot
+plot_atac_vs_rna <- function(data, cell_type, title_color = "black") {
+  
+  # Color scheme matching paper
+  colors <- c(
+    "Both increased" = "#E41A1C",      # Red
+    "Both decreased" = "#377EB8",       # Blue
+    "Discordant" = "gray70",
+    "Not significant" = "gray90"
+  )
+  
+  # Select top genes to label (concordant changes only)
+  top_genes <- data %>%
+    filter(category %in% c("Both increased", "Both decreased")) %>%
+    arrange(atac_pval) %>%
+    head(10)
+  
+  # Create plot
+  p <- ggplot(data, aes(x = rna_fc, y = atac_fc, color = category)) +
+    geom_point(alpha = 0.6, size = 1.5) +
+    geom_hline(yintercept = 0, linetype = "solid", color = "black", linewidth = 0.5) +
+    geom_vline(xintercept = 0, linetype = "solid", color = "black", linewidth = 0.5) +
+    geom_text_repel(
+      data = top_genes,
+      aes(label = gene),
+      size = 3,
+      max.overlaps = 20,
+      color = "black",
+      segment.size = 0.2
+    ) +
+    scale_color_manual(values = colors) +
+    labs(
+      title = cell_type,
+      x = "log2FoldChange RNA",
+      y = "log2FoldChange ATAC"
+    ) +
+    xlim(-2, 2) +
+    ylim(-3.5, 3.5) +
+    theme_classic() +
+    theme(
+      legend.position = "none",
+      panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+      plot.title = element_text(hjust = 0.5, size = 14, face = "bold", color = title_color)
+    )
+  
+  return(p)
+}
+```
+
+## Generate Individual Plots
+
+```{r generate-plots}
+# cDC1 plot
+p1 <- plot_atac_vs_rna(merged_cDC1, "cDC1", title_color = "black")
+print(p1)
+ggsave("results/plots/cDC1_ATAC_vs_RNA.png", p1, width = 5, height = 5, dpi = 300)
+
+# cDC2 plot (red title to match paper)
+p2 <- plot_atac_vs_rna(merged_cDC2, "cDC2", title_color = "red")
+print(p2)
+ggsave("results/plots/cDC2_ATAC_vs_RNA.png", p2, width = 5, height = 5, dpi = 300)
+```
+
+## Create Combined Figure
+
+```{r combined-plot, fig.width=10, fig.height=5}
+# Combine both plots side by side
+combined <- p1 + p2 + 
+  plot_annotation(
+    title = "ATAC-seq vs RNA-seq Log2 Fold Changes (KO vs WT)",
+    theme = theme(plot.title = element_text(hjust = 0.5, size = 16, face = "bold"))
+  )
+
+print(combined)
+ggsave("results/plots/Combined_ATAC_vs_RNA.png", combined, width = 10, height = 5, dpi = 300)
+```
+
+---
+
+# Summary Statistics
+
+```{r final-summary}
+cat("\n========================================\n")
+cat("FINAL SUMMARY\n")
+cat("========================================\n\n")
+
+cat("=== cDC1 ===\n")
+cat("Total genes with ATAC and RNA data:", nrow(merged_cDC1), "\n")
+cat("Both increased (ATAC p<0.01, RNA padj<0.05):", 
+    sum(merged_cDC1$category == "Both increased"), "\n")
+cat("Both decreased (ATAC p<0.01, RNA padj<0.05):", 
+    sum(merged_cDC1$category == "Both decreased"), "\n")
+cat("Discordant:", sum(merged_cDC1$category == "Discordant"), "\n")
+cat("Not significant:", sum(merged_cDC1$category == "Not significant"), "\n\n")
+
+cat("=== cDC2 ===\n")
+cat("Total genes with ATAC and RNA data:", nrow(merged_cDC2), "\n")
+cat("Both increased (ATAC p<0.01, RNA padj<0.05):", 
+    sum(merged_cDC2$category == "Both increased"), "\n")
+cat("Both decreased (ATAC p<0.01, RNA padj<0.05):", 
+    sum(merged_cDC2$category == "Both decreased"), "\n")
+cat("Discordant:", sum(merged_cDC2$category == "Discordant"), "\n")
+cat("Not significant:", sum(merged_cDC2$category == "Not significant"), "\n")
+
+cat("\n========================================\n")
+```
+
 ---
 
