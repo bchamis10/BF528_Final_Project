@@ -3,6 +3,7 @@
 process FILTER_MITO {
     label 'process_low'
     container 'ghcr.io/bf528/samtools:latest'
+    publishDir "${params.outdir}/bams", mode: "copy"
     
     input:
     tuple val(sample), path(bam)

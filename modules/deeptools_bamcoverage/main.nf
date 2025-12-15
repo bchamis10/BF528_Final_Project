@@ -3,6 +3,7 @@
 process BAMCOVERAGE {
     label 'process_medium'
     container 'ghcr.io/bf528/deeptools:latest'
+    publishDir "${params.outdir}/bw", mode: "copy"
 
     input:
     tuple val(sample), path(bam), path(bai)

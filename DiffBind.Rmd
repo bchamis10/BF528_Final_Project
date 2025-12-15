@@ -1,0 +1,289 @@
+---
+title: "ATAC-seq Differential Accessibility Analysis"
+author: "Ben Chamis"
+date: "`r Sys.Date()`"
+output: html_document
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+# Load Libraries
+```{r load-libraries}
+library(DiffBind)  # Only for loading data
+library(edgeR)
+library(rtracklayer)
+library(GenomicRanges)
+library(ggplot2)
+```
+
+# Set Working Directory
+```{r set-wd}
+setwd("/projectnb/bf528/students/bchamis/final-project-template-bchamis10/")
+```
+
+# Helper Function: Manual edgeR Analysis
+```{r helper-function}
+run_edgeR_analysis <- function(samplesheet_file, cell_type) {
+  
+  cat("\n===========================================\n")
+  cat("Analyzing", cell_type, "\n")
+  cat("===========================================\n\n")
+  
+  # Load data using DiffBind (just for convenience)
+  peaks <- dba(sampleSheet = samplesheet_file)
+  cat("Loaded samples:\n")
+  print(dba.show(peaks))
+  
+  # Count reads
+  peaks <- dba.count(peaks, minOverlap = 2)
+  cat("\nCounted reads in consensus peaks\n")
+  
+  # Extract count matrix
+  peakset <- dba.peakset(peaks, bRetrieve = TRUE)
+  counts <- as.matrix(mcols(peakset))
+  
+  cat("Count matrix dimensions:", nrow(counts), "peaks x", ncol(counts), "samples\n")
+  
+  # Get sample info
+  samplesheet <- read.csv(samplesheet_file, stringsAsFactors = FALSE)
+  group <- factor(samplesheet$Condition, levels = c("WT", "KO"))
+  
+  cat("Sample groups:", as.character(group), "\n\n")
+  
+  # Create DGEList
+  dge <- DGEList(counts = counts, group = group)
+  
+  # Filter low-count peaks
+  keep <- filterByExpr(dge)
+  dge <- dge[keep, ]
+  peakset_filtered <- peakset[keep]
+  
+  cat("Peaks after filtering:", nrow(dge), "\n")
+  
+  # TMM normalization
+  dge <- calcNormFactors(dge, method = "TMM")
+  cat("Normalization factors:", dge$samples$norm.factors, "\n\n")
+  
+  # Design matrix
+  design <- model.matrix(~group)
+  
+  # Estimate dispersion
+  dge <- estimateDisp(dge, design)
+  cat("Common dispersion:", dge$common.dispersion, "\n")
+  
+  # Fit GLM
+  fit <- glmQLFit(dge, design)
+  
+  # Test for differential accessibility
+  qlf <- glmQLFTest(fit, coef = 2)
+  
+  # Get all results
+  all_results <- topTags(qlf, n = Inf)$table
+  
+  # Add genomic coordinates
+  peaks_df <- as.data.frame(peakset_filtered)
+  final_results <- cbind(
+    peaks_df[, c("seqnames", "start", "end", "width", "strand")],
+    all_results
+  )
+  
+  # Filter by p < 0.01
+  DARs <- final_results[final_results$PValue < 0.01, ]
+  
+  cat("\n=== Results ===\n")
+  cat("Total peaks analyzed:", nrow(final_results), "\n")
+  cat("DARs (p < 0.01):", nrow(DARs), "\n")
+  cat("  More accessible in KO:", sum(DARs$logFC > 0), "\n")
+  cat("  Less accessible in KO:", sum(DARs$logFC < 0), "\n\n")
+  
+  # Return results
+  return(list(
+    all = final_results,
+    DARs = DARs,
+    dge = dge,
+    group = group
+  ))
+}
+```
+
+---
+
+# Analysis 1: cDC1 Cells
+
+## Run Analysis
+```{r cdc1-analysis}
+cDC1_results <- run_edgeR_analysis("cDC1_peaksheet.csv", "cDC1")
+
+cat("Paper reported: 1,863 DARs\n")
+cat("Your result:", nrow(cDC1_results$DARs), "DARs\n")
+cat("Match:", round(nrow(cDC1_results$DARs) / 1863 * 100, 1), "%\n")
+```
+
+## View Top Results
+```{r cdc1-top-results}
+# Top 20 most significant
+top_cDC1 <- head(cDC1_results$DARs[order(cDC1_results$DARs$PValue), ], 20)
+knitr::kable(top_cDC1[, c("seqnames", "start", "end", "logFC", "PValue", "FDR")], 
+             caption = "Top 20 cDC1 DARs")
+```
+
+## Visualizations
+```{r cdc1-plots, fig.width=10, fig.height=6}
+# MA plot
+plotSmear(cDC1_results$dge, de.tags = rownames(cDC1_results$DARs))
+abline(h = c(-1, 1), col = "blue", lty = 2)
+title("cDC1: MA Plot (p < 0.01)")
+
+# Volcano plot
+with(cDC1_results$all, {
+  plot(logFC, -log10(PValue), 
+       pch = 20, cex = 0.5, col = "gray",
+       main = "cDC1: Volcano Plot",
+       xlab = "log2 Fold Change (KO vs WT)",
+       ylab = "-log10(p-value)")
+  
+  # Highlight significant
+  sig <- PValue < 0.01
+  points(logFC[sig], -log10(PValue[sig]), pch = 20, cex = 0.5, col = "red")
+  
+  abline(h = -log10(0.01), col = "blue", lty = 2)
+  abline(v = c(-1, 1), col = "blue", lty = 2)
+})
+
+# MDS plot
+plotMDS(cDC1_results$dge, col = as.numeric(cDC1_results$group))
+legend("topright", legend = levels(cDC1_results$group), col = 1:2, pch = 1)
+title("cDC1: Sample MDS Plot")
+```
+
+## Export Results
+```{r cdc1-export}
+# Save DARs
+write.csv(cDC1_results$DARs, "results/DARs/cDC1/cDC1_DARs_p0.01.csv", row.names = FALSE)
+
+# Save all peaks
+write.csv(cDC1_results$all, "results/DARs/cDC1/cDC1_all_peaks.csv", row.names = FALSE)
+
+# Export as BED
+cDC1_gr <- makeGRangesFromDataFrame(cDC1_results$DARs, keep.extra.columns = TRUE)
+export.bed(cDC1_gr, "results/DARs/cDC1/cDC1_DARs.bed")
+
+cat("cDC1 results exported!\n")
+```
+
+---
+
+# Analysis 2: cDC2 Cells
+
+## Run Analysis
+```{r cdc2-analysis}
+cDC2_results <- run_edgeR_analysis("cDC2_peaksheet.csv", "cDC2")
+
+cat("Paper reported: 843 DARs\n")
+cat("Your result:", nrow(cDC2_results$DARs), "DARs\n")
+cat("Match:", round(nrow(cDC2_results$DARs) / 843 * 100, 1), "%\n")
+```
+
+## View Top Results
+```{r cdc2-top-results}
+# Top 20 most significant
+top_cDC2 <- head(cDC2_results$DARs[order(cDC2_results$DARs$PValue), ], 20)
+knitr::kable(top_cDC2[, c("seqnames", "start", "end", "logFC", "PValue", "FDR")], 
+             caption = "Top 20 cDC2 DARs")
+```
+
+## Visualizations
+```{r cdc2-plots, fig.width=10, fig.height=6}
+# MA plot
+plotSmear(cDC2_results$dge, de.tags = rownames(cDC2_results$DARs))
+abline(h = c(-1, 1), col = "blue", lty = 2)
+title("cDC2: MA Plot (p < 0.01)")
+
+# Volcano plot
+with(cDC2_results$all, {
+  plot(logFC, -log10(PValue), 
+       pch = 20, cex = 0.5, col = "gray",
+       main = "cDC2: Volcano Plot",
+       xlab = "log2 Fold Change (KO vs WT)",
+       ylab = "-log10(p-value)")
+  
+  # Highlight significant
+  sig <- PValue < 0.01
+  points(logFC[sig], -log10(PValue[sig]), pch = 20, cex = 0.5, col = "red")
+  
+  abline(h = -log10(0.01), col = "blue", lty = 2)
+  abline(v = c(-1, 1), col = "blue", lty = 2)
+})
+
+# MDS plot
+plotMDS(cDC2_results$dge, col = as.numeric(cDC2_results$group))
+legend("topright", legend = levels(cDC2_results$group), col = 1:2, pch = 1)
+title("cDC2: Sample MDS Plot")
+```
+
+## Export Results
+```{r cdc2-export}
+# Save DARs
+write.csv(cDC2_results$DARs, "results/DARs/cDC2/cDC2_DARs_p0.01.csv", row.names = FALSE)
+
+# Save all peaks
+write.csv(cDC2_results$all, "results/DARs/cDC2/cDC2_all_peaks.csv", row.names = FALSE)
+
+# Export as BED
+cDC2_gr <- makeGRangesFromDataFrame(cDC2_results$DARs, keep.extra.columns = TRUE)
+export.bed(cDC2_gr, "results/DARs/cDC2/cDC2_DARs.bed")
+
+cat("cDC2 results exported!\n")
+```
+
+---
+
+# Comparison: cDC1 vs cDC2
+```{r compare}
+cat("=== Summary ===\n\n")
+
+comparison <- data.frame(
+  Cell_Type = c("cDC1", "cDC2"),
+  Your_DARs = c(nrow(cDC1_results$DARs), nrow(cDC2_results$DARs)),
+  Paper_DARs = c(1863, 843),
+  Percent_Match = c(
+    round(nrow(cDC1_results$DARs) / 1863 * 100, 1),
+    round(nrow(cDC2_results$DARs) / 843 * 100, 1)
+  )
+)
+
+knitr::kable(comparison)
+
+# Find overlapping DARs
+cDC1_gr <- makeGRangesFromDataFrame(cDC1_results$DARs)
+cDC2_gr <- makeGRangesFromDataFrame(cDC2_results$DARs)
+
+overlap <- findOverlaps(cDC1_gr, cDC2_gr)
+n_overlap <- length(unique(queryHits(overlap)))
+
+cat("\nOverlapping DARs:", n_overlap, "\n")
+cat("cDC1-specific:", nrow(cDC1_results$DARs) - n_overlap, "\n")
+cat("cDC2-specific:", nrow(cDC2_results$DARs) - n_overlap, "\n")
+```
+
+## Export BED files for HOMER
+```{r export-for-homer}
+# cDC1: Create summit BED (peak centers)
+cDC1_summits <- cDC1_gr
+start(cDC1_summits) <- start(cDC1_summits) + (width(cDC1_summits) %/% 2)
+end(cDC1_summits) <- start(cDC1_summits)
+
+export.bed(cDC1_summits, "results/DARs/cDC1/cDC1_DARs_summits.bed")
+
+# cDC2: Create summit BED
+cDC2_summits <- cDC2_gr
+start(cDC2_summits) <- start(cDC2_summits) + (width(cDC2_summits) %/% 2)
+end(cDC2_summits) <- start(cDC2_summits)
+
+export.bed(cDC2_summits, "results/DARs/cDC2/cDC2_DARs_summits.bed")
+
+cat("BED files exported for HOMER:\n")
+cat("  results/DARs/cDC1/cDC1_DARs_summits.bed\n")
+cat("  results/DARs/cDC2/cDC2_DARs_summits.bed\n")
+```

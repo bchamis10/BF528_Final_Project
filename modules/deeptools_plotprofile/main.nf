@@ -6,18 +6,21 @@ process PLOTPROFILE {
     publishDir "${params.outdir}/plots", mode: "copy"
 
     input:
-    tuple val(sample), path(matrix)
+    path(matrix)
 
     output:
     path("*.png")
 
     script:
     """
-    plotProfile -m $matrix -o ${sample}_signal_coverage.png
+    plotProfile -m ${matrix} \
+        -o TSS_profile.png \
+        --perGroup \
+        --plotTitle "TSS Enrichment" 
     """
 
     stub:
     """
-    touch ${sample}_signal_coverage.png
+    touch signal_coverage.png
     """
 }
