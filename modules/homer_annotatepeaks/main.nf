@@ -3,7 +3,7 @@
 process ANNOTATE {
     label 'process_medium'
     container 'ghcr.io/bf528/homer_samtools:latest'
-    publishDir "${params.outdir}/peaks/${cell_type}", mode: "copy"
+    publishDir "${params.outdir}/DARs/${cell_type}", mode: "copy"
 
     input:
     tuple val(cell_type),path(summits)

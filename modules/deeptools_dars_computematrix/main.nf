@@ -51,20 +51,17 @@ process PLOT_HEATMAP_DARS {
     
     script:
     """
-    if [ -s ${matrix} ]; then
-        plotHeatmap \
-            -m ${matrix} \
-            -out ${cell_type}_DAR_heatmap.png \
-            --colorMap RdBu_r \
-            --whatToShow 'plot, heatmap and colorbar' \
-            --plotTitle '${cell_type}' \
-            --refPointLabel 'TSS' \
-            --regionsLabel 'Gain' 'Loss' \
-            --samplesLabel 'WT_1' 'WT_2' 'KO_1' 'KO_2' \
-            --zMin 0 \
-            --zMax 40 \
-            --plotHeight 3 \
-            --heatmapHeight 20 \
-            --dpi 300
+    plotHeatmap \
+        -m ${matrix} \
+        -out ${cell_type}_DAR_heatmap.png \
+        --colorMap RdBu_r \
+        --whatToShow 'plot, heatmap and colorbar' \
+        --plotTitle '${cell_type}' \
+        --refPointLabel 'TSS' \
+        --regionsLabel 'Gain' 'Loss' \
+        --samplesLabel 'WT_1' 'WT_2' 'KO_1' 'KO_2' \
+        --zMin 0 \
+        --zMax 40 \
+        --dpi 300
     """
 }
