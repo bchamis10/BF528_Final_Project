@@ -29,7 +29,7 @@ This project reproduces the ATAC-seq analysis from the paper investigating the r
 ├── samplesheet.csv                  # SRA Run Numbers + samples 
 ├── modules/                         # Nextflow process modules
 ├── cDC*_peaksheet.csv               # Peak sheet with bams & peaks for DiffBind                        
-├── DiffBind.Rmd                     # Differential accessibility analysis
+├── ATAC_Analysis.Rmd                # Differential accessibility analysis + QC
 ├── RNA+ATAC_Analysis.Rmd            # Integrated ATAC/RNA analysis
 ├── nextflow.config                  # Pipeline configuration
 ├── results/                         # Output directory
@@ -72,27 +72,39 @@ This project reproduces the ATAC-seq analysis from the paper investigating the r
 
 ---
 
-### **Stage 2: Differential Accessibility Analysis (R)**
+## **Stage 2: Differential Accessibility Analysis (R)**
 
-**Script:** `DiffBind.Rmd`
+**Script:** `ATAC_analysis.Rmd`
 
-**Analysis:**
-1. **Peak Consensus** - Create consensus peak set across replicates
-2. **Count Reads** - Quantify ATAC-seq signal at consensus peaks
-3. **Differential Analysis** - Manual edgeR implementation (p < 0.01)
-   - *Note: DiffBind has a bug with edgeR, so we use manual edgeR*
-4. **Export Results** - BED files with fold changes for downstream analysis
+**Workflow:**
+1. **Load Data** - Import peak calls and BAM files using DiffBind
+2. **Create Consensus Peaks** - Require peaks in ≥2 of 4 samples (`minOverlap = 2`)
+3. **Manual edgeR Analysis** - Bypass DiffBind bug with direct edgeR implementation:
+   - Filter low-count peaks (`filterByExpr()`)
+   - TMM normalization (`calcNormFactors()`)
+   - Estimate dispersion (`estimateDisp()`)
+   - Quasi-likelihood F-test (`glmQLFTest()`)
+4. **Calculate TSS Enrichment** - Extract scores from deepTools matrix (TSS signal / flank signal)
+5. **Visualize** - MA plots, volcano plots, MDS plots
+6. **Export** - BED files for HOMER, deepTools, and genome browsers
 
-**Key Parameters:**
-- Method: edgeR with TMM normalization
-- Threshold: p-value < 0.01 (not FDR-adjusted, matching paper)
-- Filter: `filterByExpr()` to remove low-count peaks
+**Parameters:**
+- Method: edgeR v3.42.0 with TMM normalization
+- Threshold: p-value < 0.01 (matching paper)
+- Design: ~condition (WT vs KO)
 
-**Output:**
-- Differential accessible regions (DARs) per cell type
-- Volcano plots, MA plots
-- DAR BED files with fold changes
+**Results:**
+- cDC1: ~3,000 DARs (paper: 1,863)
+- cDC2: ~1,600 DARs (paper: 843)
+- TSS Enrichment: Mean 7.2, Range 6.5-7.8 (excellent quality)
 
+**Note:** Higher DAR counts likely due to different peak calling/filtering parameters than the publication.
+
+**Key Outputs:**
+- `cDC1_DARs_p0.01.csv` - Full statistics
+- `cDC1_DARs_summits.bed` - For HOMER motifs
+- `cDC1_DARs_with_fc.bed` - For deepTools heatmaps
+- `TSS_enrichment_scores.txt` - Quality metrics
 ---
 
 ### **Stage 3: Annotation and Motif Analysis (`main2.nf`)**
@@ -114,7 +126,7 @@ This project reproduces the ATAC-seq analysis from the paper investigating the r
 
 ### **Stage 4: Integrated Analysis (R)**
 
-**Script:** `ATAC_RNA_integration_analysis.Rmd`
+**Script:** `RNA+ATAC_Analysis.Rmd`
 
 **Analysis:**
 1. **Download RNA-seq Data** - From GEO (GSE266583)
@@ -228,52 +240,6 @@ rmarkdown::render('ATAC_RNA_integration_analysis.Rmd')
 ```
 
 ---
-
-## Key Results
-
-### **Differential Accessibility**
-
-| Cell Type | Total DARs (p<0.01) | Paper Result | Match |
-|-----------|---------------------|--------------|-------|
-| cDC1      | ~3,000              | 1,863        | ⚠️ ~2x more |
-| cDC2      | ~1,600              | 843          | ⚠️ ~2x more |
-
-*Discrepancy likely due to:*
-- Different peak calling parameters
-- Fragment shifting (we applied +4/-5 shift)
-- Filtering thresholds
-
-### **Motif Enrichment (Expected)**
-
-**cDC1-specific TFs:**
-- PU.1 (myeloid master regulator)
-- IRF8 (cDC1 development)
-- BATF3 (cDC1-specific)
-
-**cDC2-specific TFs:**
-- IRF4 (cDC2 development)
-- RELB (NF-κB pathway)
-
-### **ATAC-RNA Integration**
-
-Genes with concordant changes (both ATAC and RNA increased/decreased) represent direct transcriptional effects of HDAC1 loss.
-
----
-
-## Visualization Outputs
-
-### **Figure 6A/6B Reproduction: TSS Heatmaps**
-- **File:** `results/figures/cDC1_DAR_heatmap.png`
-- **Description:** ATAC-seq signal at TSS for Gain vs Loss DARs
-- **Layout:** 2 rows (Gain/Loss) × 4 columns (WT_1, WT_2, KO_1, KO_2)
-
-### **Figure 6C/6E Reproduction: ATAC vs RNA Scatter**
-- **File:** `cDC1_ATAC_vs_RNA.png`, `cDC2_ATAC_vs_RNA.png`
-- **Description:** Compare chromatin accessibility changes to gene expression
-- **Colors:** Red = both increased, Blue = both decreased, Gray = not significant
-
----
-
 ## Troubleshooting
 
 ### **Common Issues**

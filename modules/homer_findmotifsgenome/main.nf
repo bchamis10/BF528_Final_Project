@@ -1,9 +1,9 @@
 #!/usr/bin/env nextflow
 
 process FIND_MOTIFS_GENOME {
-    label 'process_single'
+    label 'process_low'
     container 'ghcr.io/bf528/homer_samtools:latest'
-    publishDir "${params.outdir}/motifs", mode: "copy"
+    publishDir "${params.outdir}/motifs/${cell_type}", mode: "copy"
 
     input:
     tuple val(cell_type), path(summits)

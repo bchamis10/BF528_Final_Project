@@ -1,5 +1,5 @@
 ---
-title: "Final-Project-Report"
+title: "BF528 Final Project Report - Ben Chamis"
 name: "Benjamin Chamis"
 date: "December 15, 2025"
 output: html_document
@@ -15,6 +15,13 @@ PMID: [38829740](https://pubmed.ncbi.nlm.nih.gov/38829740/)
 **GEO Accession:**  
 - ATAC-seq: [GSE266581](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE266581)  
 - RNA-seq: [GSE266583](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE266583)
+
+## Paper Background
+The study asks how the histone deacetylase HDAC1 shapes dendritic cell (DC) lineage choice and anti-tumor immunity by altering chromatin accessibility and transcription factor networks, with ATAC-seq as a central tool. DCs (cDC1, cDC2, pDC) are known to depend on transcription factors such as IRF4, IRF8, and SPIB, but the specific chromatin modifiers that enforce subset-specific open-chromatin landscapes had not been defined, particularly for cDC2 and pDC development.
+
+The work was performed to identify whether HDAC1 (as opposed to the closely related HDAC2) is a key epigenetic regulator of DC development, to pinpoint the developmental stages at which it acts, and to determine how HDAC1-dependent epigenetic programming of DCs influences anti-tumor immunity. By deleting HDAC1 in hematopoietic progenitors or CD11c⁺ cells, the authors observed impaired cDC2 and pDC generation, skewing of cDC2s away from the ESAM⁺ cDC2a subset, and a functional phenotype of enhanced IL-12–driven, cDC1-mediated CD8 T cell responses in tumors, motivating a detailed chromatin-level analysis.
+
+RNA-seq was used to define how HDAC1 loss reprograms gene expression in sorted cDC1, cDC2, and pDC, revealing large sets of differentially expressed genes and a loss of cDC2 identity markers with gain of cDC1-associated genes in HDAC1-deficient cDC2. ATAC-seq on the same sorted subsets was essential to map differentially accessible regions and link them to transcriptional changes, for example increased accessibility and expression at the Spib locus and at an Irf8 enhancer in HDAC1-deficient cDC2, while cDC2a-associated loci (Esam, Notch2, Rbpj) lost accessibility and expression. CUT&Run for H3K27ac and motif/regulon analyses (PU.1/SPIB/IRF4/IRF8 motifs, IRF4 regulon activity) were then applied to confirm that these ATAC-defined regions carry altered acetylation and are embedded in specific transcription factor networks, providing a mechanistic link from HDAC1-mediated deacetylation to subset-specific chromatin accessibility, transcriptional identity, and, ultimately, anti-tumor DC function.
 
 ## Methods
 
@@ -128,3 +135,146 @@ Top panel: Mean TSS enrichment profile per sample
 Middle panels: Individual read density heatmaps for each sample  
 Rows: Sorted by mean signal intensity (descending)  
 Columns: Separate panels for each biological replicate (WT_1, WT_2, KO_1, KO_2)  
+
+
+## Quality Control:
+
+### Alignment QC metrics:
+MultiQC was used to aggregate QC statistics from FastQC, Trimmomatic, and Samtools Flagstat. All samples demonstrated high read quality, with mean Phred scores > 30 across the entire read length, indicating a base call accuracy of > 99.9%. Minimal adapter contamination was identified, with 0.5% of reads dropped due to adapter content. Bowtie2 alignment to the mouse reference genome (GRCm38/mm10) achieved high mapping rates across all samples (mean: 89%, range: 85-91%). Duplicate read rates assessed by FastQC showed 49% duplication on average across samples. This duplication rate is expected and acceptable for ATAC-seq data, where accessible chromatin regions represent a small fraction of the genome (~2-3%), and successful enrichment naturally results in multiple reads sampling the same accessible sites. The similar duplication rates across all samples indicate consistent library quality.
+
+### ATAC-Seq specific QC metrics:
+**FRiP Scores:** Fraction of Reads in Peaks (FRiP) scores ranged from 17.7% to 25.5% (mean: 21%), indicating successful enrichment for accessible chromatin regions. Two samples fell below the 20% threshold but were still considered acceptable
+
+```{r}
+# Load FRiP Scores
+frip_scores <- read.table("figures + results/FRiP_scores.txt", 
+                          header = TRUE,
+                          sep = "\t")
+
+# Load summary statistics
+frip_summary <- read.table("figures + results/FRiP_summary.txt",
+                           header = TRUE,
+                           sep = "\t")
+
+# Display results table
+knitr::kable(
+  frip_scores,
+  caption = "FRiP by Sample",
+  col.names = c("Sample", "FRiP", "Cell Type", "Condition"),
+  align = c("l", "r", "l", "l"),
+  digits = 2
+)
+
+# Display summary statistics
+cat("\n=== Summary Statistics ===\n")
+knitr::kable(
+  frip_summary,
+  caption = "FRiP Summary",
+  col.names = c("Metric", "Value"),
+  align = c("l", "r"),
+  digits = 2
+)
+```
+
+**TSS Enrichment:** Signal enrichment at annotated transcription start sites (TSS) was calculated across a ±2kb window using Ensembl mm10 gene annotations. All samples demonstrated strong TSS enrichment (mean enrichment score: 7.19, range: 6.49 - 7.82), confirming proper Tn5 transposase targeting of regulatory regions and successful library preparation.
+
+```{r}
+# Load TSS Enrichment Results
+tss_scores <- read.table("figures + results/TSS_enrichment_scores.txt", 
+                         header = TRUE, 
+                         sep = "\t")
+
+# Load summary statistics
+tss_summary <- read.table("figures + results/TSS_enrichment_summary.txt",
+                          header = TRUE,
+                          sep = "\t")
+
+# Display results table
+knitr::kable(
+  tss_scores,
+  caption = "TSS Enrichment Scores by Sample",
+  col.names = c("Sample", "TSS Enrichment", "Cell Type", "Condition"),
+  align = c("l", "r", "l", "l"),
+  digits = 2
+)
+
+# Display summary statistics
+cat("\n=== Summary Statistics ===\n")
+knitr::kable(
+  tss_summary,
+  caption = "TSS Enrichment Summary",
+  col.names = c("Metric", "Value"),
+  align = c("l", "r"),
+  digits = 2
+)
+```
+
+
+**Sample Correlation:** Pearson correlation analysis between biological replicates showed high reproducibility (r > 0.9 for all replicate pairs for cDC1 cells and r > 0.85 for cDC2 cells), with samples clustering by cell type (cDC1 vs cDC2) and condition (WT vs KO) as expected. Correlations across condition were surprisingly similar to within condition, with some correlations across conditions the same or 0.01 less than within condition. This could indicate subtle, localized effects of HDAC1 knockout on chromatin accessibility and a lack of effect on the genome itself.
+
+```{r}
+knitr::include_graphics("figures + results/correlation_plot.png")
+```
+## Results
+
+### Differentially Accessible Regions (DARs)
+From the ATAC-seq analysis ("ATAC_Analysis.RMD"), in cDC1 cells 71,767 consensus peaks were analyzed yielding 3,016 DARs (p < 0.01 to match paper). Of these, 1,279 showed increased accessibility in KO mice and 1,737 were less accessible. In cDC2 cells, 61,239 consensus peaks were analyzed yielding 1,659 DARs (p < 0.01), with 701more accessible in KO mice and 958 less accessible. 
+
+These results represent approximately 2-fold more DARs than reported in the original publication (cDC1: 1,863; cDC2: 843). The discrepancy likely stems from differences in peak filtering stringency. Our analysis required peaks to be present in at least 2 of 4 samples (minOverlap=2), while the paper may have employed stricter criteria such as: (1) filtering for only high-confidence peaks (e.g., MACS2 q-value > 10), (2) requiring peaks in 3 or all 4 samples, or (3) additional signal intensity thresholds not explicitly described in their methods. Testing with minOverlap=4 (all samples) reduced the consensus peak set to ~50,000 peaks, suggesting the paper likely combined multiple filtering strategies. The more permissive approach used here enables broader detection of differential chromatin accessibility changes, though it may include lower-confidence peaks.
+
+### Enrichment Results of DARs
+
+#### cDC1 Cells
+```{r cDC1-Enrichment, fig.cap="cDC1 DAR Heatmap", out.width="50%", fig.align="center"}
+knitr::include_graphics("figures + results/cDC1_DAR_heatmap.png")
+```
+
+DAR heatmap results indicate subtle differences in chromatin accessibility between WT and KO conditions cDC1 cells. Gain DARs show mildly increased ATAC-seq signal (red coloring) in KO samples compared to WT, and Loss DARs also show subtle increase in signal between conditions. These differences are much less pronounced than those reported in the original publication, which displayed more dramatic signal enrichment differences between conditions, notably with *decreased* signal intensity in Loss DARs in the KO mice. This discrepancy may reflect differences in: (1) the specific DARs visualized (we show all DARs, while the paper may have selected the most significant), (2) color scale ranges, or (3) the ~2-fold larger DAR set in our analysis potentially including lower fold-change peaks. The pattern is still consistent with HDAC1-mediated regulation of chromatin accessibility at specific promoter regions.
+
+#### cDC2 Cells:
+```{r cDC2-Enrichment, fig.cap="cDC2 DAR Heatmap", out.width="50%", fig.align="center"}
+knitr::include_graphics("figures + results/cDC2_DAR_heatmap.png")
+```
+
+Chromatin accessibility results between WT and KO conditions are very similar with cDC2 cells as with cDC1 cells. Gain DARs are definitively increased in KO samples, while Loss DARs are mildly increased in KO samples. Results from the paper were again markedly more dramatic and opposite in the Loss DARs, with much higher signal in Gain DARs in the KO condition and lower signal in loss DARs in KO cells.
+
+### Motif Enrichment
+```{r Motif-Enrichment-cDC1, fig.cap="Top 10 known motifs cDC1", out.width="75%", fig.align="center"}
+knitr::include_graphics("figures + results/cDC1_knownResults.png")
+```
+Motif enrichment analysis of cDC1 differentially accessible regions between WT and HDAC1 KO mice shows enrichment of motifs belonging to transcription factors (TFs) including PU.1, a ETS-domain transcription factor that controls blood cell development, especially for myeloid and B-lymphoid cells, TFs from the ELF family, responsible for regulating gene expression via RNA Polymerase II in a variety of tissues but especially in immune cells, and SpiB, which plays an important role in immune cells developmnent.
+
+```{r Motif-Enrichment-cDC2, fig.cap="Top 10 known motifs cDC2", out.width="75%", fig.align="center"}
+knitr::include_graphics("figures + results/cDC2_knownResults.png")
+```
+Motif enrichment analysis of cDC2 differentially accessible regions between WT and HDAC1 KO mice shows a similar enrichment of motifs belonging to  transcription factors (TFs) heavily involved in the immune system and its cells, also including PU.1 and the ELF TF family but also the master regulator CTCF. Considering the fact that the paper explored dendritic cell development and immunity, these results suggest an effect on immune system and the diverse group of cells which respond to infection and disease.
+
+### Figures 6C and 6E
+```{r cDC1-integrated-results, fig.cap="cDC1 RNA-seq vs. ATAC-seq", out.width="50%", fig.align="center"}
+knitr::include_graphics("figures + results/cDC1_ATAC_vs_RNA.png")
+```
+
+```{r cDC2-integrated-results, fig.cap="cDC2 RNA-seq vs. ATAC-seq", out.width="50%", fig.align="center"}
+knitr::include_graphics("figures + results/cDC2_ATAC_vs_RNA.png")
+```
+
+### Figures 6D and 6F
+```{r Maged1-IGV}
+knitr::include_graphics("figures + results/ATAC_IGV_Maged1.png")
+```
+The IGV results from ATAC-seq bigWig tracks show similar results to the publication's figures, with more chromatin accessibility (higher signal) towards the end of the Maged1 gene body in the cDC1 KO cells.
+```{r Spib-IGV}
+knitr::include_graphics("figures + results/ATAC_IGV_Spib.png")
+```
+IGV results for the Spib locus match those of the publication, with a new region of enriched ATAC-seq signal towards the end of the Spib gene body.
+
+
+## Conclusion
+
+The ATAC-seq pipeline was implemented successfully. The experiment was of good quality and performed well in all QC metrics pertaining to alignment and ATAC-seq. The most prominent discrepancy between my results and that of the publication were the heatmaps for differential chromatin accessibility which seemed to show subtler changes than the published figures 6A and 6B. 
+
+## Acknowledgments
+
+Thank you to Professor Joey Orofino for a great semester in BF528! The course was packed with up-to-date, thorough explanations and walk-throughs of currently utilized bioinformatics tools and my understanding of this project, nextflow, and many R processes is thanks to him.
+
+Thanks to the BF528 TAs for their work grading and guiding me throughout the semester. Your thorough and useful feedback helped shape my projects through the course and were helpful in improving my pipelines and reports each project.

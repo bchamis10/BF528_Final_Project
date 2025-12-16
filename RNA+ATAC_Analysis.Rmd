@@ -308,13 +308,22 @@ plot_atac_vs_rna <- function(data, cell_type, title_color = "black") {
     arrange(atac_pval) %>%
     head(10)
   
+  # Add Spib and Maged1
+  highlight_genes <- data %>%
+    filter(gene %in% c("Spib", "Maged1"))
+  
+  # Combine and remove duplicates
+  labeled_genes <- bind_rows(top_genes, highlight_genes) %>%
+    distinct(gene, .keep_all = TRUE)
+  
+  
   # Create plot
   p <- ggplot(data, aes(x = rna_fc, y = atac_fc, color = category)) +
     geom_point(alpha = 0.6, size = 1.5) +
     geom_hline(yintercept = 0, linetype = "solid", color = "black", linewidth = 0.5) +
     geom_vline(xintercept = 0, linetype = "solid", color = "black", linewidth = 0.5) +
     geom_text_repel(
-      data = top_genes,
+      data = labeled_genes,
       aes(label = gene),
       size = 3,
       max.overlaps = 20,

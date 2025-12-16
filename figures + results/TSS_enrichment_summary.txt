@@ -1,0 +1,6 @@
+Metric	Value
+Mean	7.19
+Median	7.12
+Min	6.49
+Max	7.82
+SD	0.4

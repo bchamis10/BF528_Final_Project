@@ -15,6 +15,7 @@ library(edgeR)
 library(rtracklayer)
 library(GenomicRanges)
 library(ggplot2)
+library(data.table)
 ```
 
 # Set Working Directory
@@ -118,6 +119,13 @@ cDC1_results <- run_edgeR_analysis("cDC1_peaksheet.csv", "cDC1")
 cat("Paper reported: 1,863 DARs\n")
 cat("Your result:", nrow(cDC1_results$DARs), "DARs\n")
 cat("Match:", round(nrow(cDC1_results$DARs) / 1863 * 100, 1), "%\n")
+
+# Try stricter consensus
+peaks_strict <- dba(sampleSheet = "cDC1_peaksheet.csv")
+peaks_strict <- dba.count(peaks_strict, minOverlap = 4)  # Try 4 instead of 2
+
+peakset_strict <- dba.peakset(peaks_strict, bRetrieve = TRUE)
+cat("Peaks with minOverlap=4:", length(peakset_strict), "\n")
 ```
 
 ## View Top Results
@@ -324,4 +332,186 @@ write.table(cDC2_dars_bed,
             quote = FALSE, sep = "\t", row.names = FALSE, col.names = FALSE)
 
 cat("DAR BED files with fold changes exported\n")
+```
+
+## TSS Enrichment Score Calculation
+```{r calculate-tss-enrichment}
+# Load matrix file from deepTools computeMatrix
+matrix_file <- "results/TSS/matrix.gz"
+data <- fread(matrix_file, skip = 1)
+
+# Matrix structure: 
+# - First 6 columns: chr, start, end, name, score, strand
+# - Remaining 3200 columns: signal data (400 bins × 8 samples)
+n_samples <- 8
+bins_per_sample <- 400
+total_signal_cols <- ncol(data) - 6
+
+cat("=== TSS Enrichment Analysis ===\n")
+cat("Total regions analyzed:", nrow(data), "\n")
+cat("Number of samples:", n_samples, "\n")
+cat("Bins per sample:", bins_per_sample, "(±2kb around TSS)\n\n")
+
+# Sample names (based on bigWig input order)
+sample_names <- c(
+  "ATAC_cDC2_KO_2",
+  "ATAC_cDC1_KO_2",
+  "ATAC_cDC2_WT_2",
+  "ATAC_cDC1_WT_2",
+  "ATAC_cDC2_KO_1",
+  "ATAC_cDC1_KO_1",
+  "ATAC_cDC2_WT_1",
+  "ATAC_cDC1_WT_1"
+)
+
+# Calculate TSS enrichment for each sample
+enrichment_scores <- numeric(n_samples)
+
+for (i in 1:n_samples) {
+    # Extract signal columns for this sample
+    start_col <- 6 + (i - 1) * bins_per_sample + 1
+    end_col <- 6 + i * bins_per_sample
+    
+    sample_data <- as.matrix(data[, start_col:end_col, with = FALSE])
+    
+    # TSS center region (bins 180-220, ±200bp around TSS)
+    tss_signal <- mean(sample_data[, 180:220], na.rm = TRUE)
+    
+    # Background regions (flanks)
+    # Left flank: bins 1-80 (-2kb to -1.2kb from TSS)
+    # Right flank: bins 320-400 (+1.2kb to +2kb from TSS)
+    flank_left <- mean(sample_data[, 1:80], na.rm = TRUE)
+    flank_right <- mean(sample_data[, 320:400], na.rm = TRUE)
+    background_signal <- mean(c(flank_left, flank_right))
+    
+    # TSS enrichment = signal at TSS / background signal
+    enrichment_scores[i] <- tss_signal / background_signal
+    
+    cat(sprintf("%-20s TSS enrichment: %.2f\n", 
+                sample_names[i], enrichment_scores[i]))
+}
+
+# Summary statistics
+cat("\n=== Summary Statistics ===\n")
+cat(sprintf("Mean TSS enrichment: %.2f\n", mean(enrichment_scores)))
+cat(sprintf("Median TSS enrichment: %.2f\n", median(enrichment_scores)))
+cat(sprintf("Range: %.2f - %.2f\n", min(enrichment_scores), max(enrichment_scores)))
+cat(sprintf("Standard deviation: %.2f\n", sd(enrichment_scores)))
+
+# Create results data frame
+tss_results <- data.frame(
+  Sample = sample_names,
+  TSS_Enrichment = round(enrichment_scores, 2),
+ Cell_Type = ifelse(grepl("cDC1", sample_names), "cDC1", "cDC2"),
+  Condition = ifelse(grepl("WT", sample_names), "WT", "KO")
+)
+
+# Display formatted table
+knitr::kable(
+  tss_results, 
+  caption = "TSS Enrichment Scores by Sample",
+  col.names = c("Sample", "TSS Enrichment", "Cell Type", "Condition"),
+  align = c("l", "r", "l", "l")
+)
+```
+
+### Interpretation
+
+All samples demonstrate strong TSS enrichment (range: 6.49-7.82, mean: 7.19), exceeding the quality threshold of >5 for ATAC-seq data. This confirms proper Tn5 transposase targeting of accessible chromatin at gene regulatory regions and successful library preparation.
+```{r save-tss-results}
+# Save results to file
+output_file <- "results/TSS/TSS_enrichment_scores.txt"
+output_file2 <- "figures + results/TSS_enrichment_scores.txt"
+
+write.table(
+  tss_results,
+  file = output_file,
+  quote = FALSE,
+  sep = "\t",
+  row.names = FALSE
+)
+
+write.table(
+  tss_results,
+  file = output_file2,
+  quote = FALSE,
+  sep = "\t",
+  row.names = FALSE
+)
+
+cat("\nResults saved to:", output_file, "\n")
+cat("\nResults saved to:", output_file2, "\n")
+
+# Also save summary statistics
+summary_stats <- data.frame(
+  Metric = c("Mean", "Median", "Min", "Max", "SD"),
+  Value = round(c(
+    mean(enrichment_scores),
+    median(enrichment_scores),
+    min(enrichment_scores),
+    max(enrichment_scores),
+    sd(enrichment_scores)
+  ), 2)
+)
+
+write.table(
+  summary_stats,
+  file = "results/TSS/TSS_enrichment_summary.txt",
+  quote = FALSE,
+  sep = "\t",
+  row.names = FALSE
+)
+
+write.table(
+  summary_stats,
+  file = "figures + results//TSS_enrichment_summary.txt",
+  quote = FALSE,
+  sep = "\t",
+  row.names = FALSE
+)
+
+cat("Summary statistics saved to: results/TSS/TSS_enrichment_summary.txt\n")
+cat("Summary statistics saved to: figures + results//TSS_enrichment_summary.txt\n")
+
+```
+
+
+## Compile FRiP Scores
+```{r compile-frip-scores}
+# Read all FRiP files
+frip_dir <- "results/frip/"
+frip_files <- list.files(frip_dir, pattern = "_FRiP.txt", full.names = TRUE)
+
+# Parse each file
+frip_list <- lapply(frip_files, function(file) {
+  lines <- readLines(file)
+  data.frame(
+    Sample = sub("Sample: ", "", lines[1]),
+    FRiP = as.numeric(sub("FRiP score: ", "", lines[4]))
+  )
+})
+
+# Combine
+frip_scores <- bind_rows(frip_list) %>%
+  mutate(
+    Cell_Type = ifelse(grepl("cDC1", Sample), "cDC1", "cDC2"),
+    Condition = ifelse(grepl("WT", Sample), "WT", "KO")
+  )
+
+# Save
+write.table(frip_scores, "results/frip/FRiP_scores.txt", 
+            quote = FALSE, sep = "\t", row.names = FALSE)
+
+# Summary stats
+frip_summary <- data.frame(
+  Metric = c("Mean", "Median", "Min", "Max", "SD"),
+  Value = round(c(mean(frip_scores$FRiP), median(frip_scores$FRiP), 
+                  min(frip_scores$FRiP), max(frip_scores$FRiP), 
+                  sd(frip_scores$FRiP)), 4)
+)
+
+write.table(frip_summary, "results/frip/FRiP_summary.txt",
+            quote = FALSE, sep = "\t", row.names = FALSE)
+
+cat("FRiP scores compiled and saved\n")
 ```
